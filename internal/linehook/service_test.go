@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -20,6 +22,25 @@ import (
 )
 
 const linehookTestDatabaseURL = "postgres://shop_finance_app:shop_finance_dev@127.0.0.1:5432/shop_finance_manager_test?sslmode=disable"
+const linehookTestDatabaseLockPath = "/tmp/shop-finance-manager-test-db.lock"
+
+func lockTestDatabase(t *testing.T) func() {
+	t.Helper()
+
+	lockFile, err := os.OpenFile(filepath.Clean(linehookTestDatabaseLockPath), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatalf("open test database lock: %v", err)
+	}
+	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX); err != nil {
+		_ = lockFile.Close()
+		t.Fatalf("lock test database: %v", err)
+	}
+
+	return func() {
+		_ = syscall.Flock(int(lockFile.Fd()), syscall.LOCK_UN)
+		_ = lockFile.Close()
+	}
+}
 
 func TestHandleWebhookRepliesWithAIForTextMessages(t *testing.T) {
 	replyReceived := make(chan string, 1)
@@ -201,6 +222,9 @@ func TestHandleWebhookFallsBackWhenAIUnavailable(t *testing.T) {
 }
 
 func TestHandleWebhookRepliesWithLatestReceiptStatus(t *testing.T) {
+	unlock := lockTestDatabase(t)
+	t.Cleanup(unlock)
+
 	databaseURL := os.Getenv("SHOP_FINANCE_TEST_DATABASE_URL")
 	if databaseURL == "" {
 		databaseURL = linehookTestDatabaseURL
@@ -314,6 +338,9 @@ func TestHandleWebhookBuildsSSOReviewLink(t *testing.T) {
 		databaseURL = linehookTestDatabaseURL
 	}
 
+	unlock := lockTestDatabase(t)
+	t.Cleanup(unlock)
+
 	dataStore, err := store.New(databaseURL)
 	if err != nil {
 		t.Skipf("postgres test database unavailable: %v", err)
@@ -365,6 +392,9 @@ func TestHandleWebhookBuildsSSOReviewLink(t *testing.T) {
 }
 
 func TestHandleWebhookConsumesLineLinkChallenge(t *testing.T) {
+	unlock := lockTestDatabase(t)
+	t.Cleanup(unlock)
+
 	databaseURL := os.Getenv("SHOP_FINANCE_TEST_DATABASE_URL")
 	if databaseURL == "" {
 		databaseURL = linehookTestDatabaseURL
