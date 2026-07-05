@@ -1,0 +1,15 @@
+.env
+.env.local
+.env.production
+.env.*
+!**/.env.example
+*.log
+/api
+/line-receipt-webhook
+bin/
+logs/
+data/line-receipts/
+shop-finance.db
+web/.next
+web/node_modules
+web/tsconfig.tsbuildinfo
